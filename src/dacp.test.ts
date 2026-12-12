@@ -31,6 +31,9 @@ test('a DACP request reads as volume, transport or other', () => {
   });
   deepStrictEqual(parseDacpRequest('/ctrl-int/1/nextitem'), { type: 'transport', command: 'next' });
   deepStrictEqual(parseDacpRequest('/ctrl-int/1/playpause'), { type: 'transport', command: 'playpause' });
+  // What a BeoSound Shape sends for its play/pause key.
+  deepStrictEqual(parseDacpRequest('/ctrl-int/1/discrete-pause'), { type: 'transport', command: 'pause' });
+  deepStrictEqual(parseDacpRequest('/ctrl-int/1/discrete-play'), { type: 'transport', command: 'play' });
   deepStrictEqual(parseDacpRequest('/ctrl-int/1/setproperty?dmcp.volume=40'), {
     type: 'other',
     command: 'setproperty?dmcp.volume=40',

@@ -210,7 +210,9 @@ export function parseDacpRequest(url: string): DacpCommand | null {
   if (!match) {
     return null;
   }
-  const verb = (match[1] ?? '').toLowerCase();
+  // `discrete-pause` and `discrete-play` say which way to go where `playpause`
+  // leaves it to the sender; a receiver that knows its own state sends those.
+  const verb = (match[1] ?? '').toLowerCase().replace(/^discrete-/, '');
   const query = new URLSearchParams(match[2] ?? '');
 
   if (verb === 'setproperty') {
