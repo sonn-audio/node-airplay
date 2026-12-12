@@ -166,40 +166,57 @@ export async function setVolume(
 export async function setMetadata(
   rtsp: RtspConnection,
   sessionUrl: string,
-  metadata: { title?: string; artist?: string; album?: string },
+  metadata: { title?: string; artist?: string; album?: string; durationMs?: number },
   rtpTimestamp: number,
 ): Promise<void> {
-  const field = (tag: string, value: string): Buffer => {
-    const payload = Buffer.from(value, 'utf8');
-    const head = Buffer.alloc(8);
-    head.write(tag, 0, 'latin1');
-    head.writeUInt32BE(payload.length, 4);
-    return Buffer.concat([head, payload]);
-  };
-
-  const body = Buffer.concat([
-    Buffer.from([0x00, 0x00, 0x00, 0x01, 0x02]), // mikd: length 1, value 2
-    field('minm', metadata.title ?? ''),
-    field('asar', metadata.artist ?? ''),
-    field('asal', metadata.album ?? ''),
-    Buffer.from([0x00, 0x00, 0x00, 0x02, 0x00, 0x01]), // astn: track number 1
-  ]);
-  const mikd = Buffer.alloc(4);
-  mikd.write('mikd', 0, 'latin1');
-  const payload = Buffer.concat([mikd, body]);
-
-  const container = Buffer.alloc(8);
-  container.write('mlit', 0, 'latin1');
-  container.writeUInt32BE(payload.length, 4);
-
   await rtsp.request('SET_PARAMETER', {
     uri: sessionUrl,
     contentType: 'application/x-dmap-tagged',
     headers: { 'RTP-Info': `rtptime=${rtpTimestamp >>> 0}` },
-    body: Buffer.concat([container, payload]),
+    body: buildMetadataBlob(metadata),
     replaces: 'metadata',
     timeoutMs: METADATA_TIMEOUT_MS,
   });
+}
+
+/**
+ * The DMAP `mlit` item {@link setMetadata} sends: a run of tag, length, value.
+ *
+ * Every field has to carry its four-letter tag. One that did not, a track
+ * number written as bare length and value, left six bytes at the end that read
+ * as the start of a field running past the body. shairport-sync reads on
+ * regardless; a receiver that checks the item whole drops all of it, and shows
+ * nothing for the track.
+ */
+export function buildMetadataBlob(metadata: {
+  title?: string;
+  artist?: string;
+  album?: string;
+  durationMs?: number;
+}): Buffer {
+  const field = (tag: string, value: Buffer): Buffer => {
+    const head = Buffer.alloc(8);
+    head.write(tag, 0, 'latin1');
+    head.writeUInt32BE(value.length, 4);
+    return Buffer.concat([head, value]);
+  };
+  const text = (tag: string, value: string | undefined): Buffer =>
+    field(tag, Buffer.from(value ?? '', 'utf8'));
+
+  const fields = [
+    field('mikd', Buffer.from([0x02])), // item kind 2: a song
+    text('minm', metadata.title),
+    text('asar', metadata.artist),
+    text('asal', metadata.album),
+  ];
+  const durationMs = metadata.durationMs;
+  if (durationMs !== undefined && Number.isFinite(durationMs) && durationMs > 0) {
+    // daap.songtime: the length a receiver can show before any progress comes.
+    const ms = Buffer.alloc(4);
+    ms.writeUInt32BE(Math.min(0xffff_ffff, Math.round(durationMs)), 0);
+    fields.push(field('astm', ms));
+  }
+  return field('mlit', Buffer.concat(fields));
 }
 
 /** Push cover art on the same DMAP/SET_PARAMETER path as {@link setMetadata}. */

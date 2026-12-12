@@ -5,7 +5,7 @@ import { parseBinaryPlist } from './bplist.js';
 import { buildBinaryPlist, PlistInt64 } from './bplistWriter.js';
 import { srpClientCompute, TRANSIENT_PIN } from './srp.js';
 import { encodeAlacPacket } from './alac.js';
-import { volumeToDb } from './stream.js';
+import { buildMetadataBlob, volumeToDb } from './stream.js';
 
 // --- TLV8 -------------------------------------------------------------------
 
@@ -220,4 +220,47 @@ test('a partial frame survives the round trip too', async () => {
     encodeAlacPacket(pcm, { framesPerPacket: 352, bitDepth: 16, channels: 2 }),
   );
   deepStrictEqual(decoded, pcm);
+});
+
+// --- metadata ---------------------------------------------------------------
+
+/** Walk a DMAP run strictly: every field whole, nothing left over. */
+function strictDmap(buffer: Buffer): Array<[string, Buffer]> {
+  const out: Array<[string, Buffer]> = [];
+  let offset = 0;
+  while (offset < buffer.length) {
+    ok(buffer.length - offset >= 8, `field header cut short at ${offset}`);
+    const tag = buffer.subarray(offset, offset + 4).toString('latin1');
+    ok(/^[a-z]{4}$/.test(tag), `not a tag at ${offset}: ${JSON.stringify(tag)}`);
+    const length = buffer.readUInt32BE(offset + 4);
+    ok(offset + 8 + length <= buffer.length, `${tag} runs past the body`);
+    out.push([tag, buffer.subarray(offset + 8, offset + 8 + length)]);
+    offset += 8 + length;
+  }
+  return out;
+}
+
+// --- metadata ---------------------------------------------------------------
+
+test('the metadata item parses whole, every field with its tag', () => {
+  const blob = buildMetadataBlob({ title: 'Soul Cake', artist: 'Sting', album: 'Winter', durationMs: 207_000 });
+  const outer = strictDmap(blob);
+  strictEqual(outer.length, 1);
+  strictEqual(outer[0]?.[0], 'mlit');
+  const fields = strictDmap(outer[0]?.[1] as Buffer);
+  deepStrictEqual(
+    fields.map(([tag]) => tag),
+    ['mikd', 'minm', 'asar', 'asal', 'astm'],
+  );
+  deepStrictEqual(fields[0]?.[1], Buffer.from([0x02]));
+  strictEqual(fields[1]?.[1].toString('utf8'), 'Soul Cake');
+  strictEqual(fields[4]?.[1].readUInt32BE(0), 207_000);
+});
+
+test('the metadata item leaves the length out when there is none', () => {
+  const fields = strictDmap(strictDmap(buildMetadataBlob({ title: 'Radio' }))[0]?.[1] as Buffer);
+  deepStrictEqual(
+    fields.map(([tag]) => tag),
+    ['mikd', 'minm', 'asar', 'asal'],
+  );
 });
