@@ -66,6 +66,12 @@ export interface RaopConnectOptions {
   latencyFrames?: number;
   timeoutMs?: number;
   onLog?: (message: string) => void;
+  /**
+   * The sender's remote-control identity, from {@link DacpServer.createRemote};
+   * see the same option on the AirPlay 2 connection. A random pair that
+   * nothing answers on is sent when it is left out.
+   */
+  dacp?: { dacpId: string; activeRemote: string };
 }
 
 export interface RaopSession {
@@ -115,8 +121,8 @@ export async function connectRaop(options: RaopConnectOptions): Promise<RaopSess
   const clientInstance = randomBytes(8).toString('hex');
   const common = {
     'Client-Instance': clientInstance,
-    'DACP-ID': clientInstance.toUpperCase(),
-    'Active-Remote': String(randomBytes(4).readUInt32BE(0)),
+    'DACP-ID': options.dacp?.dacpId ?? clientInstance.toUpperCase(),
+    'Active-Remote': options.dacp?.activeRemote ?? String(randomBytes(4).readUInt32BE(0)),
   };
   const sessionUrl = `rtsp://${rtsp.localAddress()}/${sessionId}`;
 

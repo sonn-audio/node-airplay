@@ -33,10 +33,15 @@ export {
 } from './raop.js';
 export { encodeAlacPacket, type AlacEncoderOptions } from './alac.js';
 export {
-  setupRealtimeStream, RealtimeSender, setVolume, volumeToDb, setMetadata,
+  setupRealtimeStream, RealtimeSender, setVolume, volumeToDb, dbToVolume, setMetadata,
   buildMetadataBlob, setArtwork, setProgress, progressPoints, FRAMES_PER_PACKET, AUDIO_FORMAT_ALAC_44100_16_2,
   type StreamSetupResult, type RealtimeSenderOptions,
 } from './stream.js';
+export {
+  DacpServer, parseDacpRequest,
+  type DacpServerOptions, type DacpCommand, type DacpTransportCommand, type DacpRemote,
+  type DacpAdvertisement,
+} from './dacp.js';
 export { connectEvents, startFeedback, FEEDBACK_INTERVAL_MS, createIdentity, setupSession, type SenderIdentity, type SessionSetupResult } from './session.js';
 
 /** Feature bits that decide the route (see the mDNS `features`/`ft` TXT field). */
@@ -138,6 +143,12 @@ export interface ConnectOptions {
    * exactly like a healthy one from the sending side.
    */
   onEvent?: (event: string) => void;
+  /**
+   * The sender's remote-control identity, from {@link DacpServer.createRemote}.
+   * Sent on every request, so the receiver can report changes made on the
+   * receiver itself, its volume above all. Without it those stay on the device.
+   */
+  dacp?: { dacpId: string; activeRemote: string };
 }
 
 /**
@@ -202,8 +213,14 @@ export class AirPlayConnection {
    */
   public static async open(options: ConnectOptions): Promise<AirPlayConnection> {
     const sessionId = randomBytes(4).readUInt32BE(0).toString();
-    const rtsp = new RtspConnection(options.host, options.port ?? 7000, sessionId, (reason) =>
-      options.onEvent?.(reason),
+    const rtsp = new RtspConnection(
+      options.host,
+      options.port ?? 7000,
+      sessionId,
+      (reason) => options.onEvent?.(reason),
+      options.dacp
+        ? { headers: { 'DACP-ID': options.dacp.dacpId, 'Active-Remote': options.dacp.activeRemote } }
+        : {},
     );
     await rtsp.connect(options.timeoutMs);
     try {

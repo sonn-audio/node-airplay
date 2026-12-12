@@ -58,8 +58,30 @@ sender.start();
 sender.sendPacket(pcm); // 352 frames of 44100/16/2, little-endian
 ```
 
-`setVolume`, `setMetadata` and `setArtwork` drive what the device shows and how
-loud it plays.
+`setVolume`, `setMetadata`, `setArtwork` and `setProgress` drive what the device
+shows and how loud it plays.
+
+### Hearing back from the receiver
+
+A receiver reports changes made on the receiver itself, its volume knob above
+all, by calling the sender back over DACP. Run one `DacpServer`, publish its
+advertisement, and hand each stream a remote:
+
+```ts
+import { AirPlayConnection, DacpServer } from '@sonn-audio/node-airplay';
+
+const dacp = new DacpServer();
+await dacp.start();
+publish(dacp.advertisement); // _dacp._tcp, iTunes_Ctrl_<DACP-ID>, with your mDNS stack
+
+const remote = dacp.createRemote((command) => {
+  if (command.type === 'volume') setZoneVolume(command.volume); // 0-100
+});
+const connection = await AirPlayConnection.open({ host: '192.168.1.50', dacp: remote });
+```
+
+`connectRaop` takes the same `dacp` option. The receiver opens the connection, so
+the server's port has to be reachable from the receiver's network.
 
 ## Sending to an AirPlay 1 receiver
 

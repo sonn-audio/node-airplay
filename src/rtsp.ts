@@ -46,6 +46,13 @@ export interface RtspConnectionOptions {
    * out. See {@link RtspConnection}.
    */
   oneAtATime?: boolean;
+  /**
+   * Sent on every request. The DACP pair goes here: a receiver reads
+   * `DACP-ID` and `Active-Remote` from whichever request it looks at, `GET
+   * /info` on some and the SETUP on others, and only with both can it reach
+   * the sender's remote-control endpoint to report its own volume changes.
+   */
+  headers?: Record<string, string>;
 }
 
 interface Pending {
@@ -190,6 +197,7 @@ export class RtspConnection {
     const headers: Record<string, string> = {
       'User-Agent': USER_AGENT,
       CSeq: String(cseq),
+      ...(this.options.headers ?? {}),
       ...(options.headers ?? {}),
     };
     if (options.contentType) {

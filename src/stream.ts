@@ -263,6 +263,17 @@ export async function setProgress(
   });
 }
 
+/**
+ * The receiver's dB level back onto 0-100, the inverse of {@link volumeToDb}:
+ * -30 dB to 0 dB is 0 to 100, and anything at or below -30, -144 included, is 0.
+ */
+export function dbToVolume(db: number): number {
+  if (!Number.isFinite(db) || db <= -30) {
+    return 0;
+  }
+  return Math.min(100, Math.max(0, Math.round(((db + 30) / 30) * 100)));
+}
+
 /** Push cover art on the same DMAP/SET_PARAMETER path as {@link setMetadata}. */
 export async function setArtwork(
   rtsp: RtspConnection,
