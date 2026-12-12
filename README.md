@@ -61,6 +61,9 @@ sender.sendPacket(pcm); // 352 frames of 44100/16/2, little-endian
 `setVolume`, `setMetadata`, `setArtwork` and `setProgress` drive what the device
 shows and how loud it plays.
 
+To pause, stop sending and `flush` at `sender.flushPoint`; the receiver then shows
+the stream as paused. Call `sender.markDiscontinuity()` before the audio resumes.
+
 ### Hearing back from the receiver
 
 A receiver reports changes made on the receiver itself, its volume knob above

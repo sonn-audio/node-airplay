@@ -264,6 +264,28 @@ export async function setProgress(
 }
 
 /**
+ * Tell the receiver playback is paused: it drops what it holds from `point` on
+ * and shows the stream as paused. Without it a pause is only a stream gone
+ * quiet, and the receiver, its app and its own play/pause key go on as if it
+ * were playing. Take the point from {@link RealtimeSender.flushPoint}, and call
+ * {@link RealtimeSender.markDiscontinuity} before the audio resumes.
+ */
+export async function flush(
+  rtsp: RtspConnection,
+  sessionUrl: string,
+  point: { seq: number; rtptime: number },
+): Promise<void> {
+  const response = await rtsp.request('FLUSH', {
+    uri: sessionUrl,
+    headers: { 'RTP-Info': `seq=${point.seq & 0xffff};rtptime=${point.rtptime >>> 0}` },
+    urgent: true,
+  });
+  if (response.status !== 200) {
+    throw new Error(`FLUSH failed with status ${response.status}`);
+  }
+}
+
+/**
  * The receiver's dB level back onto 0-100, the inverse of {@link volumeToDb}:
  * -30 dB to 0 dB is 0 to 100, and anything at or below -30, -144 included, is 0.
  */
@@ -334,6 +356,20 @@ export class RealtimeSender {
   /** Current RTP position; metadata is anchored to it. */
   public get rtpPosition(): number {
     return this.rtpTimestamp >>> 0;
+  }
+
+  /** The next packet's sequence number and RTP time: where a {@link flush} cuts. */
+  public get flushPoint(): { seq: number; rtptime: number } {
+    return { seq: this.sequence & 0xffff, rtptime: this.rtpTimestamp >>> 0 };
+  }
+
+  /**
+   * Mark the audio that follows as a fresh start, as after a {@link flush}: the
+   * next packet carries the marker bit and a first sync packet goes out now.
+   */
+  public markDiscontinuity(): void {
+    this.firstPacket = true;
+    this.sendSyncPacket(true);
   }
   /** Packets kept on the wire exactly as sent, so a resend is a byte copy —
    * re-encrypting would need the original nonce anyway. */

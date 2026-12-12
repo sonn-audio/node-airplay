@@ -34,7 +34,7 @@ export {
 export { encodeAlacPacket, type AlacEncoderOptions } from './alac.js';
 export {
   setupRealtimeStream, RealtimeSender, setVolume, volumeToDb, dbToVolume, setMetadata,
-  buildMetadataBlob, setArtwork, setProgress, progressPoints, FRAMES_PER_PACKET, AUDIO_FORMAT_ALAC_44100_16_2,
+  buildMetadataBlob, setArtwork, setProgress, progressPoints, flush, FRAMES_PER_PACKET, AUDIO_FORMAT_ALAC_44100_16_2,
   type StreamSetupResult, type RealtimeSenderOptions,
 } from './stream.js';
 export {
