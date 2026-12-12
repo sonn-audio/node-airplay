@@ -219,6 +219,50 @@ export function buildMetadataBlob(metadata: {
   return field('mlit', Buffer.concat(fields));
 }
 
+/**
+ * Where playback is in the track, as the three RTP positions
+ * `progress: <start>/<current>/<end>` names: the track's first frame, the frame
+ * heard now, and the frame it ends on. RTP time wraps at 32 bits, and so do
+ * these.
+ *
+ * :param currentRtp: the RTP position heard now. That is not the position being
+ *   sent: the receiver plays a frame its read-ahead after it arrives.
+ */
+export function progressPoints(
+  currentRtp: number,
+  elapsedMs: number,
+  durationMs: number,
+  sampleRate = SAMPLE_RATE,
+): { start: number; current: number; end: number } {
+  const frames = (ms: number): number =>
+    Math.max(0, Math.round((Math.max(0, ms) / 1000) * sampleRate));
+  const current = currentRtp >>> 0;
+  const start = (current - frames(elapsedMs)) >>> 0;
+  const end = (start + frames(durationMs)) >>> 0;
+  return { start, current, end };
+}
+
+/**
+ * Tell the receiver where playback is in the track, for its progress bar. A
+ * receiver asks for this with a `2` in its `md` TXT field.
+ */
+export async function setProgress(
+  rtsp: RtspConnection,
+  sessionUrl: string,
+  points: { start: number; current: number; end: number },
+): Promise<void> {
+  await rtsp.request('SET_PARAMETER', {
+    uri: sessionUrl,
+    contentType: 'text/parameters',
+    body: Buffer.from(
+      `progress: ${points.start >>> 0}/${points.current >>> 0}/${points.end >>> 0}\r\n`,
+      'utf8',
+    ),
+    replaces: 'progress',
+    timeoutMs: METADATA_TIMEOUT_MS,
+  });
+}
+
 /** Push cover art on the same DMAP/SET_PARAMETER path as {@link setMetadata}. */
 export async function setArtwork(
   rtsp: RtspConnection,

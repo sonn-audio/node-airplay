@@ -5,7 +5,7 @@ import { parseBinaryPlist } from './bplist.js';
 import { buildBinaryPlist, PlistInt64 } from './bplistWriter.js';
 import { srpClientCompute, TRANSIENT_PIN } from './srp.js';
 import { encodeAlacPacket } from './alac.js';
-import { buildMetadataBlob, volumeToDb } from './stream.js';
+import { buildMetadataBlob, progressPoints, volumeToDb } from './stream.js';
 
 // --- TLV8 -------------------------------------------------------------------
 
@@ -263,4 +263,21 @@ test('the metadata item leaves the length out when there is none', () => {
     fields.map(([tag]) => tag),
     ['mikd', 'minm', 'asar', 'asal'],
   );
+});
+
+// --- progress ------------------------------------------------------------
+
+test('progress places the track around the frame heard now', () => {
+  deepStrictEqual(progressPoints(441_000, 2_000, 10_000), {
+    start: 441_000 - 88_200,
+    current: 441_000,
+    end: 441_000 - 88_200 + 441_000,
+  });
+});
+
+test('progress wraps with RTP time', () => {
+  const { start, current, end } = progressPoints(1_000, 1_000, 2_000);
+  strictEqual(current, 1_000);
+  strictEqual(start, (1_000 - 44_100) >>> 0);
+  strictEqual(end, (start + 88_200) >>> 0);
 });
