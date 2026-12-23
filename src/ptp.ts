@@ -137,6 +137,27 @@ export class PtpEngine {
     this.peers.delete(address);
   }
 
+  /**
+   * Give one peer the clock now, rather than at the next tick. Announce goes out
+   * once a second, so a receiver that has just joined could be sent audio before
+   * it knew whose clock that audio is on, and the start of it was not heard.
+   *
+   * Call it once the session SETUP is answered: before that the receiver has not
+   * been told to follow this clock. The sequence numbers are shared, so the
+   * other peers see one skipped, as they would for a lost packet; sending a
+   * number twice would have this peer drop the second as a duplicate.
+   */
+  public syncPeer(address: string): void {
+    if (!this.peers.has(address)) {
+      return;
+    }
+    this.tick(() => {
+      this.sendAnnounce(address);
+      this.sendSync(address);
+      this.sendSignaling(address);
+    });
+  }
+
   public get peerCount(): number {
     return this.peers.size;
   }
@@ -231,7 +252,7 @@ export class PtpEngine {
     }
   }
 
-  private sendAnnounce(): void {
+  private sendAnnounce(only?: string): void {
     const length = HDR_LEN + 30 + 12;
     const buf = this.header(MSG_ANNOUNCE, length, FLAG_UNICAST | FLAG_PTP_TIMESCALE, this.announceSeq, 0x00, LOG_ANNOUNCE_INTERVAL);
     this.announceSeq = (this.announceSeq + 1) & 0xffff;
@@ -250,15 +271,15 @@ export class PtpEngine {
     buf.writeUInt16BE(0x0008, body + 32);
     buf.writeBigUInt64BE(this.options.clockId, body + 34);
 
-    this.send(this.generalSocket, GENERAL_PORT, buf);
+    this.send(this.generalSocket, GENERAL_PORT, buf, only);
   }
 
   /** Two-step master: Sync with an empty timestamp, then Follow_Up with the real one. */
-  private sendSync(): void {
+  private sendSync(only?: string): void {
     const seq = this.syncSeq;
     this.syncSeq = (this.syncSeq + 1) & 0xffff;
     const sync = this.header(MSG_SYNC, HDR_LEN + 10, FLAG_UNICAST | FLAG_PTP_TIMESCALE | FLAG_TWO_STEP, seq, 0x00, LOG_SYNC_INTERVAL);
-    this.send(this.eventSocket, EVENT_PORT, sync);
+    this.send(this.eventSocket, EVENT_PORT, sync, only);
     const egress = this.clock.now(); // best-effort software egress time
 
     const length = HDR_LEN + 10 + 32 + 20;
@@ -283,11 +304,11 @@ export class PtpEngine {
     followUp[tlv + 9] = 0x04;
     followUp.writeBigUInt64BE(this.options.clockId, tlv + 10);
 
-    this.send(this.generalSocket, GENERAL_PORT, followUp);
+    this.send(this.generalSocket, GENERAL_PORT, followUp, only);
   }
 
   /** The once-a-second Signaling iOS sends its timing peers: two Apple TLVs. */
-  private sendSignaling(): void {
+  private sendSignaling(only?: string): void {
     const length = HDR_LEN + 10 + 26 + 36;
     const buf = this.header(MSG_SIGNALING, length, FLAG_UNICAST | FLAG_PTP_TIMESCALE, this.signalingSeq, 0x05, -128);
     this.signalingSeq = (this.signalingSeq + 1) & 0xffff;
@@ -311,7 +332,7 @@ export class PtpEngine {
     buf[tlv + 12] = 0x03;
     buf[tlv + 13] = 0x01;
 
-    this.send(this.generalSocket, GENERAL_PORT, buf);
+    this.send(this.generalSocket, GENERAL_PORT, buf, only);
   }
 
   private onEvent(msg: Buffer, rinfo: { address: string; port: number }): void {
