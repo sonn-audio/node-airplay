@@ -75,8 +75,8 @@ export interface SessionSetupResult {
   /** TCP port the receiver opens for session events; 0 when it reports none. */
   eventPort: number;
   /**
-   * The receiver answered with a timing port of its own, which means it wants
-   * the NTP lane however loudly its TXT record advertises PTP.
+   * The receiver answered with a real (non-zero) timing port of its own, which
+   * means it wants the NTP lane however loudly its TXT record advertises PTP.
    */
   wantsNtpTiming: boolean;
   /** The parsed SETUP reply, for callers that want the rest of it. */
@@ -150,10 +150,12 @@ export async function setupSession(
     }
   }
   const eventPort = typeof parsed['eventPort'] === 'number' ? (parsed['eventPort'] as number) : 0;
-  // A receiver that answers a PTP SETUP with its own timingPort is telling us it
-  // expects the NTP model — the signature of a device that advertises
-  // SupportsPTP and then never probes our clock.
-  const wantsNtpTiming = typeof parsed['timingPort'] === 'number';
+  // A receiver that answers a PTP SETUP with a timing port of its own is telling
+  // us it expects the NTP model: the signature of a device that advertises
+  // SupportsPTP and then never probes our clock. A timingPort of 0 is only a
+  // placeholder (Shairport Sync and Sonos both send one on PTP) and asks for nothing.
+  const timingPort = parsed['timingPort'];
+  const wantsNtpTiming = typeof timingPort === 'number' && timingPort > 0;
 
   return { sessionUuid, groupUuid, eventPort, wantsNtpTiming, response: parsed };
 }
