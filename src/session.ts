@@ -150,14 +150,34 @@ export async function setupSession(
     }
   }
   const eventPort = typeof parsed['eventPort'] === 'number' ? (parsed['eventPort'] as number) : 0;
-  // A receiver that answers a PTP SETUP with a timing port of its own is telling
-  // us it expects the NTP model: the signature of a device that advertises
-  // SupportsPTP and then never probes our clock. A timingPort of 0 is only a
-  // placeholder (Shairport Sync and Sonos both send one on PTP) and asks for nothing.
+  // On PTP there is no timing port to report: receivers leave the key out or send
+  // 0. A real port is the answer to NTP timing, so a receiver that gives one here
+  // wants that lane.
   const timingPort = parsed['timingPort'];
   const wantsNtpTiming = typeof timingPort === 'number' && timingPort > 0;
 
+  if (options.timing !== 'ntp' && !wantsNtpTiming) {
+    await setPeers(rtsp, sessionUrl, [rtsp.remoteAddress(), options.localAddress]);
+  }
+
   return { sessionUuid, groupUuid, eventPort, wantsNtpTiming, response: parsed };
+}
+
+/**
+ * Tell the receiver which addresses share the session's clock.
+ *
+ * The SETUP already names our clock, and for some receivers that is enough. A
+ * Bang & Olufsen product waits for this list: without it, it never probes the
+ * clock and renders silence, with no error anywhere to say so.
+ *
+ * A receiver that refuses it keeps its session, as it may well play without.
+ */
+async function setPeers(rtsp: RtspConnection, sessionUrl: string, addresses: string[]): Promise<void> {
+  await rtsp.request('SETPEERS', {
+    uri: sessionUrl,
+    contentType: '/peer-list-changed',
+    body: buildBinaryPlist(addresses),
+  });
 }
 
 /**

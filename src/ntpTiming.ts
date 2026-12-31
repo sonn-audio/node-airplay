@@ -1,18 +1,13 @@
 /**
  * The legacy NTP timing lane.
  *
- * Not every AirPlay 2 receiver does PTP, and the ones that do not are not
- * honest about it: a device can advertise SupportsPTP, accept a PTP session
- * SETUP with a 200, and then never send a single clock probe — after which it
- * renders silence while the sender looks perfectly healthy. Measured on a
- * BeoLab 50: audio on the wire at the right rate, nothing coming back, no
- * sound. The tell is in the SETUP reply, which carries a `timingPort` instead
- * of just a `timingPeerInfo`.
+ * PTP is the normal clock of an AirPlay 2 session. This lane is for a receiver
+ * that answers the PTP SETUP with a real `timingPort`, which asks for NTP: the
+ * sender then runs a responder the device polls for the time, and sends a
+ * different sync packet.
  *
- * For those receivers the sender runs this instead: a responder the device
- * polls for the time, and a different sync packet. Apple receivers are the
- * opposite case — they render silence on an NTP-timed realtime stream — so the
- * two lanes are not interchangeable, they are per device.
+ * The lanes are not interchangeable. Apple receivers render silence on an
+ * NTP-timed realtime stream, and Shairport Sync refuses the session.
  */
 
 import { createSocket, type Socket } from 'node:dgram';

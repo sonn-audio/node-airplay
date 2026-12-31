@@ -131,10 +131,12 @@ and previous back to whatever is streaming, over DACP.
 An AirPlay 2 sender picks its timing lane from what the receiver **answers**,
 not from what it advertises:
 
-- **PTP** — a grandmaster on UDP 319/320 that Apple receivers slave to.
-- **NTP** — for devices that advertise `SupportsPTP`, accept the PTP session and
-  then never probe the clock. They give themselves away by returning a
-  `timingPort` in the SETUP reply, and the session is re-established on that lane.
+- **PTP** — a grandmaster on UDP 319/320 that receivers slave to. After the SETUP
+  the receiver is sent the list of addresses that share the clock (`SETPEERS`);
+  some render silence without it.
+- **NTP** — for a receiver that answers the PTP SETUP with a real `timingPort`.
+  `setupSession()` reports it as `wantsNtpTiming`, and the caller sets the session
+  up again on that lane. A `timingPort` of 0 is only a placeholder.
 
 Getting this wrong is silent: the wrong lane renders silence, not an error.
 
@@ -153,7 +155,8 @@ plays nothing, so the failure is raised rather than quietly downgraded.
   is what bounds how much of an old track a skip still plays. Non-Apple AirPlay 2
   receivers should get a real flush, per device.
 - 16-bit only; the buffered (type 103) stream is not implemented.
-- Measured against a HomePod (OS 27, PTP), a BeoLab 50 (NTP), and iOS senders.
+- Measured against a HomePod (OS 27), a BeoSound Shape and Shairport Sync 5.9, all
+  on PTP, and iOS senders.
 
 Worth knowing if you are choosing a lane: Apple receivers on OS 27 no longer
 render AirPlay 1. They accept the entire RTSP session, answer timing, take every

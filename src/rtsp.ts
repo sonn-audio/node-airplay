@@ -137,6 +137,11 @@ export class RtspConnection {
     return this.socket?.localAddress?.replace(/^::ffff:/, '') ?? '0.0.0.0';
   }
 
+  /** The receiver's address on this connection: an IP, also when it was reached by name. */
+  public remoteAddress(): string {
+    return this.socket?.remoteAddress?.replace(/^::ffff:/, '') ?? this.host;
+  }
+
   /** Switch the connection to HAP-encrypted framing. */
   public enableEncryption(hap: HapSession): void {
     this.hap = hap;
