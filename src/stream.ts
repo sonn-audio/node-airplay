@@ -268,7 +268,8 @@ export async function setProgress(
  * and shows the stream as paused. Without it a pause is only a stream gone
  * quiet, and the receiver, its app and its own play/pause key go on as if it
  * were playing. Take the point from {@link RealtimeSender.flushPoint}, and call
- * {@link RealtimeSender.markDiscontinuity} before the audio resumes.
+ * {@link RealtimeSender.markDiscontinuity} and {@link RealtimeSender.rejoinTimeline}
+ * before the audio resumes.
  */
 export async function flush(
   rtsp: RtspConnection,
@@ -370,6 +371,32 @@ export class RealtimeSender {
   public markDiscontinuity(): void {
     this.firstPacket = true;
     this.sendSyncPacket(true);
+  }
+
+  /**
+   * Put the next packet back on the timeline, after a pause.
+   *
+   * On PTP the anchor line runs on in real time through a pause, but the RTP
+   * time only moves when a packet is sent. Audio resumed where it stopped is
+   * then a whole pause behind the line, and a receiver drops all of it as too
+   * late (Shairport Sync: "dropping-out-of-date packet"). So the RTP time jumps
+   * forward to the frame the line expects now, which plays one lead from now.
+   *
+   * Never moves backwards, and does nothing on the NTP lane, where each sync
+   * packet is taken from the stream itself. Returns the frames skipped.
+   */
+  public rejoinTimeline(): number {
+    if (!this.anchored || this.options.timing === 'ntp') {
+      return 0;
+    }
+    const elapsedNs = this.options.ptp.now() - this.anchorWall0;
+    const expected = (this.anchorPos0 + Number((elapsedNs * BigInt(SAMPLE_RATE)) / 1_000_000_000n)) >>> 0;
+    const behind = (expected - this.rtpTimestamp) | 0;
+    if (behind <= 0) {
+      return 0;
+    }
+    this.rtpTimestamp = expected;
+    return behind;
   }
   /** Packets kept on the wire exactly as sent, so a resend is a byte copy —
    * re-encrypting would need the original nonce anyway. */
