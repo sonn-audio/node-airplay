@@ -80,6 +80,7 @@ export class RtspConnection {
   /** Set once pairing completes; from then on every byte is HAP-framed. */
   private hap: HapSession | null = null;
   private closed = false;
+  private brokenOff: string | null = null;
   private readonly waiting: Waiting[] = [];
 
   /**
@@ -90,9 +91,12 @@ export class RtspConnection {
    *   same instant, a B&O speaker stopped answering anything on the connection,
    *   and stayed silent (sonn-audio/core#429). libraop, which drove these
    *   receivers for years, never had two requests out at once, so this lane
-   *   does not either. It stays off for AirPlay 2: its `/feedback` keepalive
-   *   must not wait behind a slow artwork upload, or the receiver ends the
-   *   session.
+   *   does not either. Shairport Sync needs it on AirPlay 2 as well: it reads
+   *   one request per read, and two that arrive together are taken for one, the
+   *   second swallowed unanswered or, cut in half, answered with a 400 that is
+   *   not encrypted, after which nothing on the connection can be read. There
+   *   the `/feedback` keepalive goes first among the waiting requests, so it
+   *   waits behind one at most.
    */
   constructor(
     private readonly host: string,
@@ -118,9 +122,9 @@ export class RtspConnection {
         socket.on('data', (chunk) => this.onData(chunk));
         socket.on('error', (err) => this.failAll(err));
         socket.on('close', () => {
-          this.failAll(new Error('RTSP connection closed'));
+          this.failAll(new Error(this.brokenOff ?? 'RTSP connection closed'));
           if (!this.closed) {
-            this.onClose?.('receiver closed the control channel');
+            this.onClose?.(this.brokenOff ?? 'receiver closed the control channel');
           }
         });
         resolve();
@@ -237,9 +241,18 @@ export class RtspConnection {
   }
 
   private onData(chunk: Buffer): void {
+    if (this.brokenOff) {
+      return;
+    }
     let plain = chunk;
     if (this.hap) {
-      plain = this.hap.decrypt(chunk);
+      try {
+        plain = this.hap.decrypt(chunk);
+      } catch (err) {
+        // Thrown here, it would end the whole process.
+        this.breakOff(`control channel could not be read: ${err instanceof Error ? err.message : String(err)}`);
+        return;
+      }
       if (plain.length === 0) {
         return; // a partial HAP frame; the session buffers the remainder
       }
@@ -318,6 +331,12 @@ export class RtspConnection {
       return undefined;
     }
     return this.queue.splice(index, 1)[0];
+  }
+
+  private breakOff(reason: string): void {
+    this.brokenOff = reason;
+    this.failAll(new Error(reason));
+    this.socket?.destroy();
   }
 
   private failAll(err: Error): void {

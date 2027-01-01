@@ -226,7 +226,8 @@ export function startFeedback(
 ): () => void {
   const timer = setInterval(() => {
     void rtsp
-      .request('POST', { uri: '/feedback', timeoutMs: FEEDBACK_INTERVAL_MS })
+      // Where requests go one at a time, it goes before the others that wait, and replaces one of its own.
+      .request('POST', { uri: '/feedback', timeoutMs: FEEDBACK_INTERVAL_MS, replaces: 'feedback', urgent: true })
       .then((res) => onResult?.(res.status))
       .catch((err) => onResult?.(null, err instanceof Error ? err : new Error(String(err))));
   }, FEEDBACK_INTERVAL_MS);

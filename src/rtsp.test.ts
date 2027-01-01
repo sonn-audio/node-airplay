@@ -1,6 +1,7 @@
-import { deepStrictEqual, rejects, strictEqual } from 'node:assert/strict';
+import { deepStrictEqual, match, ok, rejects, strictEqual } from 'node:assert/strict';
 import { createServer, type Server, type Socket } from 'node:net';
 import { test } from 'node:test';
+import { HapSession } from './hap.js';
 import { RtspConnection } from './rtsp.js';
 
 interface Received {
@@ -159,5 +160,43 @@ test('requests still go out at once where one-at-a-time is off', async () => {
   seen.forEach((req) => reply(req));
   await Promise.all([a, b]);
   rtsp.close();
+  server.close();
+});
+
+test('an encrypted channel that falls out of step ends the connection at once, not the process', async () => {
+  const toReceiver = Buffer.alloc(32, 1);
+  const toSender = Buffer.alloc(32, 2);
+  const secret = Buffer.alloc(32, 3);
+  const sender = new HapSession(toReceiver, toSender, secret);
+  const receiver = new HapSession(toSender, toReceiver, secret);
+  let requests = 0;
+  const server = createServer((socket) => {
+    socket.on('data', (chunk) => {
+      receiver.decrypt(chunk);
+      requests += 1;
+      if (requests === 1) {
+        socket.write(receiver.encrypt(Buffer.from('RTSP/1.0 200 OK\r\nCSeq: 1\r\nContent-Length: 0\r\n\r\n')));
+      } else {
+        // What Shairport Sync writes for a request it cannot parse, encryption or not.
+        socket.write('RTSP/1.0 400 Bad Request\r\nServer: AirTunes/105.1\r\n\r\n');
+      }
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  const port = typeof address === 'object' && address ? address.port : 0;
+  let closedWith = '';
+  const rtsp = new RtspConnection('127.0.0.1', port, '1', (reason) => {
+    closedWith = reason;
+  });
+  await rtsp.connect();
+  rtsp.enableEncryption(sender);
+  strictEqual((await rtsp.request('POST')).status, 200);
+
+  const started = Date.now();
+  await rejects(rtsp.request('SET_PARAMETER'), /out of step/);
+  ok(Date.now() - started < 1000, 'the request fails at once rather than timing out');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  match(closedWith, /control channel could not be read/);
   server.close();
 });
