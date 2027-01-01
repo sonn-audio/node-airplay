@@ -85,6 +85,10 @@ export class HapSession {
         break;
       }
       const length = this.readBuffer.readUInt16LE(0);
+      if (length > MAX_FRAME_SIZE) {
+        // No receiver writes a frame this long: these bytes were never a frame's length.
+        throw new HapError(`control channel out of step: a frame of ${length} bytes`);
+      }
       const total = 2 + length + TAG_SIZE;
       if (this.readBuffer.length < total) {
         break;

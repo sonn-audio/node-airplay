@@ -218,9 +218,12 @@ export class AirPlayConnection {
       options.port ?? 7000,
       sessionId,
       (reason) => options.onEvent?.(reason),
-      options.dacp
-        ? { headers: { 'DACP-ID': options.dacp.dacpId, 'Active-Remote': options.dacp.activeRemote } }
-        : {},
+      {
+        oneAtATime: true,
+        ...(options.dacp
+          ? { headers: { 'DACP-ID': options.dacp.dacpId, 'Active-Remote': options.dacp.activeRemote } }
+          : {}),
+      },
     );
     await rtsp.connect(options.timeoutMs);
     try {
